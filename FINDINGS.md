@@ -1,6 +1,6 @@
 # Auto-matching implementation review
 
-This review ranks findings by production impact. Incorrect links can silently change a customer's accounting records. Missed links usually leave work for manual reconciliation.
+This review groups the findings into three levels of production impact. Incorrect links and accounting accuracy come first, followed by missed matches and job failures, then operability and maintainability. Incorrect links can silently change a customer's accounting records. Missed links usually leave work for manual reconciliation.
 
 ## Incorrect links and accounting accuracy
 
