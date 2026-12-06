@@ -26,33 +26,37 @@ function findMentionedSuppliers(label: string | null, supplierNames: Set<string>
   return mentioned.filter(name => !mentioned.some(other => other !== name && ` ${other} `.includes(` ${name} `)));
 }
 
-function selectMatch(rows: InvoiceCandidateRow[], supplierNames: Set<string>): MatchDecision {
-  const [payment] = rows;
+/** Decide whether one bank payment can be linked to one invoice. */
+function selectMatch(paymentRows: InvoiceCandidateRow[], supplierNames: Set<string>): MatchDecision {
+  const [payment] = paymentRows;
   if (payment.missing_date) return { invoice_id: null, reason: 'missing_transaction_date' };
 
-  const invoiceCandidates = rows.filter(row => row.invoice_id !== null);
-  if (invoiceCandidates.length === 0) return { invoice_id: null, reason: null };
+  // SQL already checked the company, amount and due date. A row with no invoice ID means it found no candidates.
+  let remainingInvoices = paymentRows.filter(row => row.invoice_id !== null);
+  if (remainingInvoices.length === 0) return { invoice_id: null, reason: 'no_eligible_invoice' };
 
-  const references = findInvoiceReferences(invoiceCandidates, payment.label, payment.reference);
-  const [reference] = references;
-  const referenced = reference
-    ? invoiceCandidates.filter(row => normalizeReference(row.invoice_number) === reference)
-    : invoiceCandidates;
-  if (references.length > 1 || referenced.length === 0) {
-    return { invoice_id: null, reason: 'contradicting_reference' };
+  // A reference in either bank field must agree with the invoice number. Different references are a conflict.
+  const references = findInvoiceReferences(remainingInvoices, payment.label, payment.reference);
+  if (references.length > 1) return { invoice_id: null, reason: 'contradicting_reference' };
+  const [bankReference] = references;
+  if (bankReference) {
+    remainingInvoices = remainingInvoices.filter(row => normalizeReference(row.invoice_number) === bankReference);
+    if (remainingInvoices.length === 0) return { invoice_id: null, reason: 'contradicting_reference' };
   }
 
+  // A known supplier in the label narrows the same list. When both clues exist, they must agree.
   const suppliers = findMentionedSuppliers(payment.label, supplierNames);
-  const [supplier] = suppliers;
-  const supported = supplier
-    ? referenced.filter(row => normalizeSupplierName(row.supplier_name) === supplier)
-    : referenced;
-  if (suppliers.length > 1 || supported.length === 0) {
-    return { invoice_id: null, reason: 'contradicting_supplier' };
+  if (suppliers.length > 1) return { invoice_id: null, reason: 'contradicting_supplier' };
+  const [bankSupplier] = suppliers;
+  if (bankSupplier) {
+    remainingInvoices = remainingInvoices.filter(row => normalizeSupplierName(row.supplier_name) === bankSupplier);
+    if (remainingInvoices.length === 0) return { invoice_id: null, reason: 'contradicting_supplier' };
   }
-  if (supported.length > 1) return { invoice_id: null, reason: 'ambiguous_match' };
-  if (!reference && !supplier) return { invoice_id: null, reason: 'low_confidence' };
-  return { invoice_id: supported[0].invoice_id, reason: null };
+
+  // A match needs exactly one remaining invoice and at least one clue from the bank record.
+  if (remainingInvoices.length > 1) return { invoice_id: null, reason: 'ambiguous_match' };
+  if (!bankReference && !bankSupplier) return { invoice_id: null, reason: 'low_confidence' };
+  return { invoice_id: remainingInvoices[0].invoice_id, reason: null };
 }
 
 function holdInvoiceConflicts(decisions: MatchUpdate[]): void {
@@ -89,6 +93,7 @@ export function decideMatches(rows: InvoiceCandidateRow[], supplierNames: string
     transaction_id: transactionId,
     ...selectMatch(group, knownSuppliers),
   }));
+  // Review both payments when they independently select the same invoice.
   holdInvoiceConflicts(decisions);
   return decisions;
 }

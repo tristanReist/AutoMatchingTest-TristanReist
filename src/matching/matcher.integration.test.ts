@@ -118,6 +118,16 @@ describe('matching against PostgreSQL', () => {
     }
   });
 
+  it('records an empty candidate list and clears the reason when the invoice arrives', async () => {
+    await addPayment(10, { reference: 'INV-20' });
+    expect(await runAutoMatching(siren, pool)).toEqual({ matched: 0, considered: 1 });
+    expect(await paymentState(10)).toEqual({ matched_invoice_id: null, matching_skip_reason: 'no_eligible_invoice' });
+
+    await addInvoice(20);
+    expect(await runAutoMatching(siren, pool)).toEqual({ matched: 1, considered: 1 });
+    expect(await paymentState(10)).toEqual({ matched_invoice_id: id(20), matching_skip_reason: null });
+  });
+
   it('saves a searchable skip reason, retries after a date correction and preserves a saved link', async () => {
     await addPayment(10, { date: null, reference: 'INV-20' });
     await addInvoice(20);

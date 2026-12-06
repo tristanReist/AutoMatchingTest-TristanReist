@@ -12,6 +12,7 @@ export type MatchDecision = {
   invoice_id: string | null;
   reason:
     | 'missing_transaction_date'
+    | 'no_eligible_invoice'
     | 'ambiguous_match'
     | 'invoice_claim_conflict'
     | 'contradicting_reference'
