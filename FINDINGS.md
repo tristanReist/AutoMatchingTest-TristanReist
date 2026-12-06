@@ -44,7 +44,7 @@ The catch block writes `console.log("skip", e)`. The stack trace shows where the
 
 `runAutoMatching` calls `getCandidates(company.id)` inside the transaction loop. That query loads every invoice for the company each time, so the seeded run made 1,200 invoice queries for 1,200 transactions. As transaction and invoice histories grow, PostgreSQL repeatedly sends the same rows and the matcher repeatedly scans them, slowing down the job.
 
-The amount and due-date filters also run in TypeScript over the full invoice list for each transaction. The cost of those scans grows with both the number of transactions and the invoice history. Apply company, amount, and date conditions in a single SQL query for a batch of transactions, so PostgreSQL returns only eligible transaction–invoice pairs. TypeScript can then rank those candidates using the bank label and date proximity.
+The amount and due-date filters also run in TypeScript over the full invoice list for each transaction. The cost of those scans grows with both the number of transactions and the invoice history. Apply company, amount, and date conditions in one SQL query so PostgreSQL returns the eligible transaction–invoice pairs. TypeScript can then assess the reference and supplier evidence.
 
 ## 11. Company lookup failures give little diagnostic context
 
@@ -57,3 +57,13 @@ The transaction date is required to check the invoice due-date window. The start
 ## 13. The matching decision is hard to test in isolation
 
 `matcher.ts` contains the database row types, SQL reads and writes, matching rules, and error handling. The matching decision lives in the private `findMatch` function, while the starter tests cover only label normalization and date arithmetic. A change to which invoice wins can therefore pass the current tests. Make the selection function directly testable with plain inputs, keep database operations in the job runner, and use an integration test to verify that the chosen link is saved.
+
+## Scope and next steps
+
+I treat amount and due date as eligibility checks. A match also needs a complete invoice reference or a supplier name that identifies a single eligible invoice. A contradiction leaves the transaction unmatched with a reason. Even a single eligible invoice gets `low_confidence` when neither field supports the link. I would confirm with product whether supplier evidence alone is sufficient, which formats identify invoices in the bank reference field, and which bank labels use supplier aliases.
+
+The rewrite assumes one full payment per invoice and amounts recorded to two decimal places. I deferred split payments, currency conversion, and automatic repair of historical links. Before rollout, I would review existing duplicate links and measure the new rule on manually confirmed examples, especially payments left unmatched because the bank label uses an alias.
+
+I exclude pending bank transactions because they can still be cancelled. The starter linked 23 of the 59 pending transactions in the seeded run. I would confirm which other bank statuses are eligible. The write checks eligibility again because a bank or invoice feed can change a record after candidate selection. PostgreSQL's unique index independently prevents two payments from claiming the same invoice.
+
+The job processes one company per database transaction. A large company can produce too many candidate rows to hold in memory and make the write transaction long. I would measure candidate counts and transaction duration on representative data, then process bounded groups while preserving conflict detection across groups.
