@@ -29,7 +29,6 @@ export async function loadInvoiceCandidates(
        and not exists (select 1 from transaction linked where linked.matched_invoice_id = i.id)
      where a.company_id = $1
        and t.amount < 0 and t.deleted_at is null and t.matched_invoice_id is null
-       and t.status is distinct from 'Pending'
      order by t.id, i.id`,
     [companyId],
   );
@@ -59,7 +58,6 @@ export async function saveMatchDecisions(
      from jsonb_to_recordset($2::jsonb) d(transaction_id uuid, invoice_id uuid, reason text), account a
      where t.id = d.transaction_id and t.account_id = a.id and a.company_id = $1
        and t.matched_invoice_id is null and t.amount < 0 and t.deleted_at is null
-       and t.status is distinct from 'Pending'
        and (d.reason is distinct from 'missing_transaction_date' or t.date is null)
        and (d.invoice_id is not null or t.matching_skip_reason is distinct from d.reason)
        and (d.invoice_id is null or exists (

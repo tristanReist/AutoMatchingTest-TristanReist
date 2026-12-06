@@ -87,13 +87,15 @@ describe('matching against PostgreSQL', () => {
         [id(10), id(20), false],
         [id(10), id(21), false],
         [id(14), null, true],
+        [id(16), id(20), false],
+        [id(16), id(21), false],
       ]);
     } finally {
       client.release();
     }
   });
 
-  it('rechecks bank and invoice status before saving a previously eligible match', async () => {
+  it('rechecks eligibility before saving a previously selected match', async () => {
     await addPayment(10, { reference: 'INV-20' });
     await addPayment(11, { reference: 'INV-21' });
     await addInvoice(20);
@@ -102,7 +104,7 @@ describe('matching against PostgreSQL', () => {
     try {
       const candidates = await loadInvoiceCandidates(client, company);
       expect(candidates.map(row => row.invoice_id)).toEqual([id(20), id(21), id(20), id(21)]);
-      await pool.query("update transaction set status = 'Pending' where id = $1", [id(10)]);
+      await pool.query('update transaction set deleted_at = now() where id = $1', [id(10)]);
       await pool.query("update buying_invoice set invoice_status = 'Cancelled' where id = $1", [id(21)]);
       expect(await saveMatchDecisions(client, company, [
         { transaction_id: id(10), invoice_id: id(20), reason: null },
@@ -135,7 +137,7 @@ describe('matching against PostgreSQL', () => {
     await addPayment(10, { label: 'PRLV SEPA ENGIE F-2026-00329', reference: 'F-2026-00329' });
     await addPayment(11, { label: 'PRLV SEPA ENGIE' });
     await addPayment(12, { label: 'PRLV SEPA' });
-    await addPayment(13, { label: 'PRLV SEPA MICROSOFT' });
+    await addPayment(13, { label: 'PRLV SEPA MICROSOFT', status: 'Pending' });
 
     expect(await runAutoMatching(siren, pool)).toEqual({ matched: 1, considered: 4 });
     expect(await paymentState(10)).toEqual({ matched_invoice_id: null, matching_skip_reason: 'contradicting_reference' });
